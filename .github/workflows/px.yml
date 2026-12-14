@@ -1,0 +1,19 @@
+name: Fetch px
+on:
+  workflow_dispatch:
+  push:
+    paths: ['px/ids.txt']
+permissions:
+  contents: write
+jobs:
+  px:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pillow && python3 px.py
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add px
+          git commit -m px || true
+          git push
