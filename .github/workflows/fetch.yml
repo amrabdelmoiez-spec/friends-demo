@@ -1,0 +1,61 @@
+name: Fetch photos
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fetch.yml']
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download photos
+        run: |
+          pip install -q pillow
+          cat > f.py <<'PY'
+          import json, os, io, urllib.request, urllib.parse, re
+          from PIL import Image
+          UA={'User-Agent':'friends-demo-photos/1.0 (github actions)'}
+          Q=['young woman portrait smiling','young man portrait smiling','arab woman portrait','arab man portrait','hijab woman portrait','egyptian man portrait','woman headphones','man headphones','woman singing microphone','man singing microphone','girl selfie','man selfie','friends laughing','fashion portrait woman','fashion portrait man','beard man portrait','woman studio portrait','man studio portrait','concert lights','neon lights night','night city lights','dj party','karaoke','birthday party','cafe friends','sunset beach','stage lights','music studio','acoustic guitar','football fans','video gaming','cairo night','desert night stars','fireworks','bokeh lights','luxury sports car','board game friends','podcast microphone','purple neon','gold luxury','red roses bouquet','diamond ring','perfume bottle','yacht sea','private jet']
+          os.makedirs('photos',exist_ok=True); idx=[]
+          for q in Q:
+            slug=re.sub(r'[^a-z0-9]+','-',q.lower()).strip('-')
+            url='https://api.openverse.org/v1/images/?page_size=20&license_type=commercial&category=photograph&size=large&mature=false&q='+urllib.parse.quote(q)
+            try: d=json.load(urllib.request.urlopen(urllib.request.Request(url,headers=UA),timeout=40))
+            except Exception as e: print('ERR',q,e); continue
+            n=0
+            for r in d.get('results',[]):
+              if n>=8: break
+              src=r.get('url')
+              if not src: continue
+              fn=f'photos/{slug}-{n:02d}.jpg'
+              try:
+                b=urllib.request.urlopen(urllib.request.Request(src,headers=UA),timeout=40).read()
+                if len(b)<30000 or len(b)>15000000: continue
+                im=Image.open(io.BytesIO(b)).convert('RGB'); im.thumbnail((1000,1000)); im.save(fn,quality=80)
+                n+=1
+                idx.append({'file':fn,'q':q,'title':r.get('title'),'creator':r.get('creator'),'license':r.get('license'),'src':r.get('foreign_landing_url'),'w':im.width,'h':im.height})
+              except Exception as e: print('IMGERR',q,e)
+            print(q,n)
+          json.dump(idx,open('photos/index.json','w'),indent=1)
+          # contact sheets
+          import math
+          from PIL import ImageDraw
+          files=[i['file'] for i in idx]
+          for s in range(0,len(files),48):
+            chunk=files[s:s+48]; cols=8; rows=math.ceil(len(chunk)/cols)
+            sheet=Image.new('RGB',(cols*200,rows*220),'white'); dr=ImageDraw.Draw(sheet)
+            for k,f in enumerate(chunk):
+              im=Image.open(f); im.thumbnail((200,200)); x=(k%cols)*200; y=(k//cols)*220
+              sheet.paste(im,(x,y)); dr.text((x+2,y+202),os.path.basename(f)[:30],fill='black')
+            sheet.save(f'photos/sheet{s//48:02d}.jpg',quality=70)
+          PY
+          python3 f.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add photos
+          git commit -m "photos" || true
+          git push
